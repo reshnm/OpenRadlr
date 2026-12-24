@@ -2,6 +2,8 @@
 #
 # Rust and Node are optional on the host: if `cargo` or `npm` is missing,
 # the targets run the tools in throwaway Docker containers instead.
+# Those run without SELinux labels, so they can read the repo without
+# relabelling it (hosts without SELinux ignore this).
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -23,25 +25,25 @@ endif
 ifneq ($(shell command -v cargo 2>/dev/null),)
   CARGO := cd server && cargo
 else
-  CARGO := docker run --rm -t -v "$(CURDIR)":/src -w /src/server -v openradlr-cargo-registry:/usr/local/cargo/registry -v openradlr-cargo-target:/src/server/target $(RUST_IMAGE) sh -c 'rustup component add clippy rustfmt >/dev/null 2>&1; cargo "$$@"' cargo
+  CARGO := docker run --rm -t --security-opt label=disable -v "$(CURDIR)":/src -w /src/server -v openradlr-cargo-registry:/usr/local/cargo/registry -v openradlr-cargo-target:/src/server/target $(RUST_IMAGE) sh -c 'rustup component add clippy rustfmt >/dev/null 2>&1; cargo "$$@"' cargo
 endif
 
 ifneq ($(shell command -v node 2>/dev/null),)
   NODE := node
 else
-  NODE := docker run --rm -t -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node
+  NODE := docker run --rm -t --security-opt label=disable -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node
 endif
 
 ifneq ($(shell command -v npm 2>/dev/null),)
   NPM := cd client && npm
 else
-  NPM := docker run --rm -t -v "$(CURDIR)":/app -w /app/client $(NODE_IMAGE) npm
+  NPM := docker run --rm -t --security-opt label=disable -v "$(CURDIR)":/app -w /app/client $(NODE_IMAGE) npm
 endif
 
 ifneq ($(shell command -v npm 2>/dev/null),)
   NPM_LANDING := cd landing && npm
 else
-  NPM_LANDING := docker run --rm -t -e PUBLIC_SITE_URL -v "$(CURDIR)":/app -w /app/landing $(NODE_IMAGE) npm
+  NPM_LANDING := docker run --rm -t --security-opt label=disable -e PUBLIC_SITE_URL -v "$(CURDIR)":/app -w /app/landing $(NODE_IMAGE) npm
 endif
 
 .PHONY: help
