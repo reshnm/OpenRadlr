@@ -1206,6 +1206,15 @@ test("frames held at a frame rate limit keep the full resolution", (t) => {
   assert.equal(scale, 1);
 });
 
+test("a ride on the menu's world draws all of its level's pixels again", () => {
+  const { view, engine } = gymView([]);
+  view.pixelShare = 0.6;
+  view.rideMode();
+  view.render({ riders: [], myId: null, timeS: 1, colors });
+  const [, , ratio] = engine.resizes.at(-1);
+  assert.equal(ratio, renderPixelRatio(320, 200, globalThis.devicePixelRatio || 1, qualitySettings(view.quality)));
+});
+
 test("a view with its own pixel share (the menu's) draws that share of its level's pixels", () => {
   const { view, engine } = gymView([]);
   view.pixelShare = 0.6;
