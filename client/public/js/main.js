@@ -284,7 +284,7 @@ const BIOME_KEY = "openride.biome";
 const SEASON_KEY = "openride.season";
 /** View > Frame rate: "on" shows the frame rate readout. */
 const FPS_KEY = "openradlr.fps";
-/** Settings > Max frame rate: "screen" (the display's own rate), "60" or "30" (view/frameCap.js). */
+/** Settings > Max frame rate: "screen" (the display's own rate), "120", "60" or "30" (view/frameCap.js). */
 const MAX_FPS_KEY = "openradlr.maxFps";
 /** The Video view's quality: "auto", "720", "1080" or "2160" (#174). */
 const VIDEO_QUALITY_KEY = "openradlr.videoQuality";
@@ -701,7 +701,7 @@ async function rebuildRideWorld(mode = null) {
         fetchNeighbours: (file) => fetchMapNeighbours(file, routesOf(app.info), fetchRouteFile),
         fetchNetwork: (file) => fetchMapNetwork(file, fetchNetworkFile),
         buildScene,
-        createView: (file, scene) => new View3D($("world3d"), $("labels3d"), app.route, scene, { weather: weatherToday(), quality: level, antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion() }),
+        createView: (file, scene) => new View3D($("world3d"), $("labels3d"), app.route, scene, { weather: weatherToday(), quality: level, antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion(), frameLimit: activeFrameLimit }),
         warmUp: (view) => warmUpView(view, { device: deviceKind(app.trainer), startM: me?.distance ?? 0, signal: controller.signal, live: true }),
         onStep: (step) => current() && overlay.step(step),
         onEvent: logWorldEvent,
@@ -1760,7 +1760,8 @@ function probeRideQuality(time) {
   // Compiling shaders or rebuilding layers (after a step, too) is slow by itself: those frames and the next moments do not count.
   if (app.view3d.busy) return probe.settle(time, QUALITY_PROBE_SETTLE_S);
   const view = app.view3d;
-  const next = probe.frame(time, view.quality);
+  // Gaps the rider's Max frame rate makes are no slow frames.
+  const next = probe.frame(time, view.quality, activeFrameLimit());
   if (next === null) return;
   // Slow: fewer pixels first (live, no rebuild); at the floor the map for this ride and a lower level for the next.
   const action = slowFrameAction({ level: view.quality, share: view.pixelShare });
@@ -1840,7 +1841,7 @@ function initMenuStage() {
       // is smoothed as that level wants it.
       const quality = menuQuality(rideStartLevel(readSetting(QUALITY_KEY), readSetting(VIEW_KEY), deviceSignals()));
       const antialias = canvasAntialias({ level: quality, coarsePointer: Boolean(globalThis.matchMedia?.("(pointer: coarse)").matches) });
-      const view = new View3D(canvas, $("labels3d"), route, scene, { weather: weatherToday(), quality, antialias, touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion(), progressive: true });
+      const view = new View3D(canvas, $("labels3d"), route, scene, { weather: weatherToday(), quality, antialias, touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion(), progressive: true, frameLimit: activeFrameLimit });
       view.lens = droneLens(scene.overview);
       view.pixelShare = MENU_PIXEL_SHARE;
       paintBoardPosters(view, route.id ?? null, []);
@@ -1979,7 +1980,7 @@ async function loadRideWorld3d(ride, { device, startM, workout = false }) {
         fetchNeighbours: (file) => fetchMapNeighbours(file, routesOf(app.info), fetchRouteFile),
         fetchNetwork: (file) => fetchMapNetwork(file, fetchNetworkFile),
         buildScene,
-        createView: (file, scene) => new View3D($("world3d"), $("labels3d"), app.route, scene, { weather: weatherToday(), quality: level, antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion() }),
+        createView: (file, scene) => new View3D($("world3d"), $("labels3d"), app.route, scene, { weather: weatherToday(), quality: level, antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion(), frameLimit: activeFrameLimit }),
         warmUp: (view) => warmUpView(view, { device, startM, signal }),
         create2d: (scene) => make2d(scene),
         warmUp2d: (view2d) => warmUp2d(view2d, { rideNow: standInRide(device, startM), signal }),
@@ -4109,8 +4110,14 @@ let maxFpsChosen = null;
 const maxFps = () => (maxFpsChosen ??= MAX_FPS_CHOICES.includes(readSetting(MAX_FPS_KEY)) ? readSetting(MAX_FPS_KEY) : "screen");
 
 function setMaxFps(choice) {
+  if (app.ride && choice !== maxFps()) app.perfLog?.event(performance.now(), `max frame rate ${maxFps()} -> ${choice}`); // i18n-ok: a performance log line
   maxFpsChosen = choice;
   writeSetting(MAX_FPS_KEY, choice);
+}
+
+/** The frame rate the render loops are held at now: the rider's Max frame rate, at most 30 in live Cinematic. */
+function activeFrameLimit() {
+  return frameLimit(maxFps(), liveCinematicOn);
 }
 
 /** A frame check for one render loop: true for the frames the rider's Max frame rate (and live Cinematic) let through. */
@@ -4170,6 +4177,8 @@ function perfHeader() {
     cores: navigator.hardwareConcurrency ?? null,
     graphics: `${readSetting(QUALITY_KEY) ?? "?"}${readSetting(QUALITY_AUTO_KEY) === "1" ? " (auto)" : ""}`,
     off: QUALITY_OFF,
+    // A held frame rate looks like a slow device in the samples.
+    maxFps: maxFps(),
     impostorNear: IMPOSTOR_NEAR === 1 ? null : IMPOSTOR_NEAR,
     route: app.route?.name ?? null,
   };
@@ -4624,7 +4633,7 @@ function buildStudioWorld() {
     .then((world) => {
       if (app.ride !== ride) return;
       if (!world) return studioRoomOnly();
-      const view = new View3D($("world3d"), $("labels3d"), world.route, world.scene, { weather: weatherToday(), quality: rideLevel(), antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion() });
+      const view = new View3D($("world3d"), $("labels3d"), world.route, world.scene, { weather: weatherToday(), quality: rideLevel(), antialias: worldAntialias(), touch: touchScreen(), onEvent: logWorldEvent, reducedMotion: prefersReducedMotion(), frameLimit: activeFrameLimit });
       view.routes = world.routes;
       view.network = world.network;
       view.camera = new StudioCamera(world.scene.studio, app.state?.room ?? 0, 3, cameraModeOf(readSetting(STUDIO_CAMERA_KEY)), { reducedMotion });
